@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Snake - Cyberpunk Edition</title>
+    <style>
+        :root {
+            --bg-color: #08090a; --primary-glow: #66fcf1; --secondary-glow: #ff007f;
+            --coin-glow: #ffd700; --turbo-glow: #ff5722; --diet-glow: #4caf50; --drone-glow: #0088ff;
+            --emp-glow: #9d00ff; --slow-glow: #a8ff00; --boss-glow: #ff0000; --loot-glow: #ffffff;
+            --text-color: #c5c6c7; --font-main: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background-color: var(--bg-color); color: var(--text-color);
+            font-family: var(--font-main); overflow: hidden; user-select: none; touch-action: none;
+        }
+
+        /* CRT Arcade Monitör Filtresi */
+        #crt-overlay {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 100; pointer-events: none;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 4px, 3px 100%; box-shadow: inset 0 0 100px rgba(0,0,0,0.9);
+        }
+
+        #gameCanvas { display: block; width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 1; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; }
+
+        .screen {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -40%);
+            background: rgba(11, 12, 16, 0.95); border: 2px solid var(--primary-glow);
+            box-shadow: 0 0 20px rgba(102, 252, 241, 0.3); border-radius: 15px; padding: 30px; text-align: center;
+            opacity: 0; visibility: hidden; transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            pointer-events: auto; width: 340px; max-width: 90vw; max-height: 90vh; overflow-y: hidden;
+        }
+        .screen.active { opacity: 1; visibility: visible; transform: translate(-50%, -50%); }
+
+        h1 { color: var(--primary-glow); text-shadow: 0 0 10px var(--primary-glow); margin-top: 0; margin-bottom: 25px; text-transform: uppercase; letter-spacing: 2px; }
+
+        button {
+            display: block; width: 100%; padding: 12px; margin: 10px 0; background: transparent; color: var(--primary-glow);
+            border: 1px solid var(--primary-glow); border-radius: 5px; font-size: 1.1em; font-weight: bold; cursor: pointer; transition: all 0.2s; text-transform: uppercase;
+        }
+        button:hover:not(:disabled) { background: var(--primary-glow); color: var(--bg-color); box-shadow: 0 0 15px var(--primary-glow); }
+        button:disabled { border-color: gray; color: gray; cursor: not-allowed; }
+        button.back-btn { border-color: var(--secondary-glow); color: var(--secondary-glow); margin-top: 20px; }
+        button.back-btn:hover { background: var(--secondary-glow); box-shadow: 0 0 15px var(--secondary-glow); color: var(--bg-color); }
+
+        #lang-toggle-btn { position: absolute; top: 20px; right: 20px; width: auto; padding: 10px 20px; pointer-events: auto; z-index: 20; }
+
+        /* HUD & Pause */
+        #hud { position: absolute; top: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; pointer-events: none; z-index: 5; opacity: 0; transition: opacity 0.3s; }
+        #hud.active { opacity: 1; }
+        .hud-stat { font-size: 1.5em; font-weight: bold; color: var(--primary-glow); text-shadow: 0 0 5px var(--primary-glow); display: flex; flex-direction: column; align-items: flex-start; }
+        .hud-stat span { font-size: 0.6em; color: var(--text-color); text-shadow: none; }
+        .best-score { font-size: 0.5em !important; color: var(--coin-glow) !important; margin-top: -5px; }
+
+        #combo-bar-container { width: 150px; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; margin-top: 5px; display: none; overflow:hidden;}
+        #combo-bar { height: 100%; width: 100%; background: var(--secondary-glow); transform-origin: left; transition: transform 0.1s linear;}
+        #pause-btn { position: absolute; top: 0; right: 0; width: 40px; height: 40px; pointer-events: auto; background: rgba(0,0,0,0.5); border: 2px solid var(--primary-glow); color: var(--primary-glow); border-radius: 5px; font-weight: bold; font-size: 1.2em; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+
+        .cooldown-wrapper { display: flex; gap: 6px; position: absolute; top: 0; left: 50%; transform: translateX(-50%); flex-wrap: wrap; justify-content: center; max-width: 200px; }
+        .cooldown-container { width: 40px; height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px; margin-top: 5px; overflow: hidden; display: none; }
+        .cooldown-bar { height: 100%; width: 100%; transform-origin: left; }
+
+        .list-container { max-height: 45vh; overflow-y: auto; padding-right: 10px; margin-bottom: 10px; text-align: left; }
+        .list-container::-webkit-scrollbar { width: 6px; }
+        .list-container::-webkit-scrollbar-track { background: rgba(255,255,255,0.05); border-radius: 3px; }
+        .list-container::-webkit-scrollbar-thumb { background: var(--primary-glow); border-radius: 3px; }
+
+        .list-item { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        .list-item div { flex: 1; }
+        .list-item h3 { margin: 0; color: var(--primary-glow); font-size: 1.05em;}
+        .list-item p { margin: 5px 0 0 0; font-size: 0.8em; color: #aaa; line-height: 1.3;}
+        .list-item button { width: auto; padding: 5px 12px; margin: 0 0 0 10px; font-size: 0.9em; min-width: 80px;}
+        
+        .q-progress-bg { width: 100%; height: 6px; background: #333; border-radius: 3px; margin-top: 5px; overflow: hidden; }
+        .q-progress-fill { height: 100%; background: var(--coin-glow); width: 0%; transition: width 0.3s; }
+        .tutorial-text { font-size: 0.9em; line-height: 1.5; color: #ddd; margin-bottom: 15px; background: rgba(0,0,0,0.3); padding: 15px; border-radius: 8px; border-left: 3px solid var(--primary-glow); }
+
+        #mobile-controls { display: none; position: absolute; bottom: 20px; left: 0; width: 100%; justify-content: center; gap: 8px; pointer-events: none; z-index: 20; opacity: 0; transition: opacity 0.3s; flex-wrap: wrap; padding: 0 10px; box-sizing: border-box;}
+        #mobile-controls.active { opacity: 1; }
+        .mob-btn { width: 45px; height: 45px; border-radius: 50%; background: rgba(0,0,0,0.5); border: 2px solid var(--primary-glow); color: #fff; font-weight: bold; pointer-events: auto; font-size: 1.1em; display: flex; justify-content: center; align-items: center; margin-bottom: 5px;}
+        .mob-btn:active { background: var(--primary-glow); color: #000; }
+        @media (max-width: 768px) { #mobile-controls { display: flex; } }
+
+        .shop-tabs { display: flex; gap: 5px; margin-bottom: 15px; flex-wrap: wrap;}
+        .shop-tab { flex: 1; padding: 8px 5px; font-size: 0.8em; border-color: #555; color: #aaa; margin: 0; min-width: 30%;}
+        .shop-tab.active { border-color: var(--primary-glow); color: var(--primary-glow); box-shadow: inset 0 0 10px rgba(102, 252, 241, 0.2); }
+        .shop-tab-content { display: none; }
+        .shop-tab-content.active { display: block; }
+
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 20px; }
+        .stat-box { background: rgba(102, 252, 241, 0.05); border: 1px solid rgba(102, 252, 241, 0.2); padding: 15px 10px; border-radius: 8px; text-align: center; }
+        .stat-box span { display: block; font-size: 0.8em; color: #aaa; text-transform: uppercase; margin-bottom: 5px; }
+        .stat-box strong { font-size: 1.4em; color: var(--primary-glow); text-shadow: 0 0 5px var(--primary-glow); }
+
+        .daily-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 20px; }
+        .daily-day { background: #111; border: 1px solid #333; border-radius: 8px; padding: 10px; opacity: 0.6; }
+        .daily-day.active { border-color: var(--coin-glow); background: rgba(255, 215, 0, 0.1); opacity: 1; box-shadow: 0 0 15px rgba(255, 215, 0, 0.3); transform: scale(1.05); }
+        .daily-day.claimed { border-color: var(--primary-glow); opacity: 0.4; }
+        .daily-day span { font-size: 0.7em; display: block; color: #888; }
+        .daily-day strong { display: block; font-size: 1em; color: var(--coin-glow); margin-top: 5px; }
+        .daily-day.glitch-day { grid-column: span 3; border-color: #ff00ff; background: rgba(255, 0, 255, 0.1); }
+        .daily-day.glitch-day strong { color: #ff00ff; text-shadow: 0 0 10px #ff00ff; font-size: 1.2em; }
+    </style>
+</head>
+<body>
+
+    <div id="crt-overlay"></div>
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui-layer">
+        <button id="lang-toggle-btn" onclick="langManager.toggleLang()">🇹🇷 TR / EN</button>
+
+        <div id="hud">
+            <div class="hud-stat">
+                <span id="score-label" data-i18n="score">SCORE</span>
+                <div id="score-val">0</div>
+                <span class="best-score" id="best-score-hud">BEST: 0</span>
+                <div id="combo-bar-container"><div id="combo-bar"></div></div>
+            </div>
+            <div class="cooldown-wrapper">
+                <div id="ghost-cd" class="cooldown-container"><div class="cooldown-bar" style="background:#0ff;"></div></div>
+                <div id="multiplier-cd" class="cooldown-container"><div class="cooldown-bar" style="background:#f0f;"></div></div>
+                <div id="turbo-cd" class="cooldown-container"><div class="cooldown-bar" style="background:var(--turbo-glow);"></div></div>
+                <div id="diet-cd" class="cooldown-container"><div class="cooldown-bar" style="background:var(--diet-glow);"></div></div>
+                <div id="emp-cd" class="cooldown-container"><div class="cooldown-bar" style="background:var(--emp-glow);"></div></div>
+                <div id="slowmo-cd" class="cooldown-container"><div class="cooldown-bar" style="background:var(--slow-glow);"></div></div>
+            </div>
+            <div class="hud-stat" style="align-items: flex-end; padding-right: 50px; position:relative;">
+                <span data-i18n="wallet">WALLET</span>
+                <div id="wallet-val" style="color: var(--coin-glow); text-shadow: 0 0 5px var(--coin-glow);">0 🪙</div>
+                <div id="pause-btn" onclick="gameManager.togglePause()">||</div>
+            </div>
+        </div>
+
+        <div id="mobile-controls">
+            <div class="mob-btn" style="border-color:#0ff" onclick="powerupManager.activate('ghost')">G</div>
+            <div class="mob-btn" style="border-color:#f0f" onclick="powerupManager.activate('multiplier')">2x</div>
+            <div class="mob-btn" style="border-color:var(--turbo-glow)" onclick="powerupManager.activate('turbo')">T</div>
+            <div class="mob-btn" style="border-color:var(--diet-glow)" onclick="powerupManager.activateDiet()">D</div>
+            <div class="mob-btn" style="border-color:var(--emp-glow)" onclick="powerupManager.activateEMP()">C</div>
+            <div class="mob-btn" style="border-color:var(--slow-glow)" onclick="powerupManager.activate('slowmo')">X</div>
+        </div>
+
+        <div id="main-menu" class="screen active">
+            <h1 data-i18n="title">Neon Snake</h1>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                <button onclick="uiManager.showScreen('modes-menu')" data-i18n="play">Play</button>
+                <button onclick="uiManager.showScreen('shop-menu')" data-i18n="shop">Shop</button>
+                <button onclick="uiManager.showScreen('quests-menu')" style="color:var(--coin-glow); border-color:var(--coin-glow);" data-i18n="quests">Quests</button>
+                <button onclick="uiManager.showScreen('profile-menu')" style="color:#0ff; border-color:#0ff;" data-i18n="profile">Profile</button>
+            </div>
+            <button onclick="uiManager.showScreen('tutorial-menu')" data-i18n="howToPlay" style="margin-top:20px;">How to Play</button>
+            <button onclick="uiManager.showScreen('settings-menu')" data-i18n="settings">Settings</button>
+        </div>
+
+        <div id="profile-menu" class="screen">
+            <h1 data-i18n="profileTitle" style="color:#0ff; text-shadow:0 0 10px #0ff;">Cyber Profile</h1>
+            <div class="stats-grid">
+                <div class="stat-box"><span data-i18n="statGames">Games Played</span><strong id="stat-games">0</strong></div>
+                <div class="stat-box"><span data-i18n="statFood">Food Eaten</span><strong id="stat-food">0</strong></div>
+                <div class="stat-box"><span data-i18n="statBoss">Bosses Slain</span><strong id="stat-boss">0</strong></div>
+                <div class="stat-box"><span data-i18n="statCombo">Max Combo</span><strong id="stat-combo" style="color:var(--secondary-glow)">0</strong></div>
+            </div>
+            <button class="back-btn" onclick="uiManager.showScreen('main-menu')" data-i18n="back">Back</button>
+        </div>
+
+        <div id="daily-reward-menu" class="screen">
+            <h1 data-i18n="dailyTitle" style="color:var(--coin-glow); text-shadow:0 0 10px var(--coin-glow);">Daily Login</h1>
+            <p style="font-size:0.9em; margin-bottom: 20px;" data-i18n="dailyDesc">Come back every day for bigger rewards!</p>
+            <div class="daily-grid" id="daily-grid-container"></div>
+            <button id="btn-claim-daily" onclick="dailyManager.claim()" data-i18n="claim" style="border-color:var(--coin-glow); color:var(--coin-glow); font-size:1.2em;">Claim Reward</button>
+        </div>
+
+        <div id="tutorial-menu" class="screen">
+            <h1 data-i18n="howToPlay">How to Play</h1>
+            <div class="list-container" style="max-height: 40vh;">
+                <div class="tutorial-text" id="tut-text-1"></div><div class="tutorial-text" id="tut-text-2"></div>
+                <div class="tutorial-text" id="tut-text-3"></div><div class="tutorial-text" id="tut-text-4"></div>
+                <div class="tutorial-text" id="tut-text-5" style="border-color:var(--boss-glow);"></div>
+            </div>
+            <button class="back-btn" onclick="uiManager.showScreen('main-menu')" data-i18n="back">Back</button>
+        </div>
+
+        <div id="pause-menu" class="screen">
+            <h1 data-i18n="pauseTitle">PAUSED</h1>
+            <button onclick="gameManager.togglePause()" data-i18n="resume">Resume</button>
+            <button class="back-btn" onclick="gameManager.quitGame()" data-i18n="quit">Quit to Menu</button>
+        </div>
+
+        <div id="quests-menu" class="screen">
+            <h1 style="color:var(--coin-glow); text-shadow:0 0 10px var(--coin-glow);" data-i18n="questsTitle">Missions</h1>
+            <div id="quests-container" class="list-container"></div>
+            <button class="back-btn" onclick="uiManager.showScreen('main-menu')" data-i18n="back">Back</button>
+        </div>
+
+        <div id="modes-menu" class="screen">
+            <h1 data-i18n="selectMode">Select Mode</h1>
+            <button onclick="gameManager.startGame('classic')" data-i18n="classic">Classic</button>
+            <button onclick="gameManager.startGame('endless')" data-i18n="endless">Endless</button>
+            <button onclick="gameManager.startGame('speedtrap')" data-i18n="speedtrap">Speed Trap</button>
+            <button onclick="gameManager.startGame('2player')" style="border-color: #0ff; color:#fff;" data-i18n="twoPlayer">2 Player (Versus)</button>
+            <button class="back-btn" onclick="uiManager.showScreen('main-menu')" data-i18n="back">Back</button>
+        </div>
+
+        <div id="shop-menu" class="screen">
+            <h1 data-i18n="shopTitle">Cyber Shop</h1>
+            <div style="margin-bottom: 10px; color: var(--coin-glow); font-weight: bold;"><span data-i18n="walletLabel">Wallet:</span> <span id="shop-wallet">0</span> 🪙</div>
+            <div class="shop-tabs">
+                <button class="shop-tab active" onclick="uiManager.switchShopTab('powers')" data-i18n="powers">Powers</button>
+                <button class="shop-tab" onclick="uiManager.switchShopTab('upgrades')" data-i18n="upgrades" style="color:#0f0; border-color:#0f0;">Upgrades</button>
+                <button class="shop-tab" onclick="uiManager.switchShopTab('skins')" data-i18n="skins">Skins</button>
+            </div>
+
+            <div id="shop-powers" class="list-container shop-tab-content active">
+                <div class="list-item"><div><h3 data-i18n="companionTitle" style="color:#0f0;">Cyber Pet</h3><p data-i18n="companionDesc">Collects items.</p></div><button id="btn-buy-companion" onclick="economyManager.buyItem('companion', 1500)">1500 🪙</button></div>
+                <div class="list-item"><div><h3 data-i18n="ghostTitle">Ghost</h3><p data-i18n="ghostDesc">Pass walls.</p></div><button id="btn-buy-ghost" onclick="economyManager.buyItem('ghost', 50)">50 🪙</button></div>
+                <div class="list-item"><div><h3 data-i18n="multTitle">Multiplier</h3><p data-i18n="multDesc">2x Coins.</p></div><button id="btn-buy-multiplier" onclick="economyManager.buyItem('multiplier', 75)">75 🪙</button></div>
+                <div class="list-item"><div><h3 data-i18n="turboTitle">Turbo</h3><p data-i18n="turboDesc">Speed boost.</p></div><button id="btn-buy-turbo" onclick="economyManager.buyItem('turbo', 80)">80 🪙</button></div>
+                <div class="list-item"><div><h3 data-i18n="dietTitle">Diet</h3><p data-i18n="dietDesc">Halves length.</p></div><button id="btn-buy-diet" onclick="economyManager.buyItem('diet', 120)">120 🪙</button></div>
+                <div class="list-item"><div><h3 data-i18n="slowTitle" style="color:var(--slow-glow)">Slow-Mo</h3><p data-i18n="slowDesc">Slows time.</p></div><button id="btn-buy-slowmo" onclick="economyManager.buyItem('slowmo', 150)">150 🪙</button></div>
+                <div class="list-item"><div><h3 data-i18n="empTitle" style="color:var(--emp-glow)">EMP Blast</h3><p data-i18n="empDesc">Destroys lasers.</p></div><button id="btn-buy-emp" onclick="economyManager.buyItem('emp', 200)">200 🪙</button></div>
+            </div>
+
+            <div id="shop-upgrades" class="list-container shop-tab-content"></div>
+
+            <div id="shop-skins" class="list-container shop-tab-content">
+                <div class="list-item"><div><h3 style="color:#66fcf1">Neon Blue</h3><p data-i18n="defaultSkin">Default Look.</p></div><button id="btn-skin-default" onclick="economyManager.equipSkin('default')" data-i18n="equip">Equip</button></div>
+                <div class="list-item"><div><h3 style="background: linear-gradient(to right, red, orange, yellow, green, cyan, blue, violet); -webkit-background-clip: text; color: transparent;" data-i18n="rainbowTitle">Rainbow</h3><p data-i18n="cosmetic">Cosmetic.</p></div><button id="btn-skin-rainbow" onclick="economyManager.buySkin('rainbow', 500)">500 🪙</button></div>
+                <div class="list-item"><div><h3 style="color:#888; text-shadow:0 0 5px #fff;" data-i18n="phantomTitle">Phantom</h3><p data-i18n="cosmetic">Cosmetic.</p></div><button id="btn-skin-phantom" onclick="economyManager.buySkin('phantom', 750)">750 🪙</button></div>
+                <div class="list-item"><div><h3 style="color:#ffd700; text-shadow:0 0 10px #ffd700;" data-i18n="goldTitle">Solid Gold</h3><p data-i18n="cosmetic">Cosmetic.</p></div><button id="btn-skin-gold" onclick="economyManager.buySkin('gold', 1000)">1000 🪙</button></div>
+                <div class="list-item"><div><h3 style="color:#ff00ff; text-shadow:0 0 5px #0ff;" data-i18n="glitchTitle">Glitch Entity</h3><p data-i18n="glitchDesc">Day 7 Reward.</p></div><button id="btn-skin-glitch" onclick="economyManager.equipSkin('glitch')" data-i18n="locked" disabled>Locked</button></div>
+            </div>
+            <button class="back-btn" onclick="uiManager.showScreen('main-menu')" data-i18n="back">Back</button>
+        </div>
+
+        <div id="settings-menu" class="screen">
+            <h1 data-i18n="settings">Settings</h1>
+            <button id="btn-audio" onclick="settingsManager.toggleAudio()">Audio: ON</button>
+            <button id="btn-speed" onclick="settingsManager.toggleSpeed()">Base Speed: NORMAL</button>
+            <button id="btn-crt" onclick="settingsManager.toggleCRT()">CRT Filter: ON</button>
+            <button id="btn-grid" onclick="settingsManager.toggleGrid()">Neon Grid: ON</button>
+            <button id="btn-ghost-replay" onclick="settingsManager.toggleGhost()" style="color:#fff; border-color:#fff;">Ghost Replay: ON</button>
+            <button class="back-btn" onclick="uiManager.showScreen('main-menu')" data-i18n="back">Back</button>
+        </div>
+
+        <div id="game-over" class="screen">
+            <h1 id="game-over-title" style="color: var(--secondary-glow);" data-i18n="gameOver">Game Over</h1>
+            <h2 id="final-score">Score: 0</h2>
+            <button onclick="uiManager.showScreen('modes-menu')" data-i18n="playAgain">Play Again</button>
+            <button class="back-btn" onclick="uiManager.showScreen('main-menu')" data-i18n="mainMenu">Main Menu</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas'); const ctx = canvas.getContext('2d');
+        const WALL_MARGIN = 40; 
+        function resizeCanvas() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+        window.addEventListener('resize', resizeCanvas); resizeCanvas();
+
+        const random = (min, max) => Math.random() * (max - min) + min;
+        const distance = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+
+        /** ÇEVİRİ YÖNETİCİSİ **/
+        const translations = {
+            en: {
+                title: "Neon Snake", play: "Play", shop: "Shop", settings: "Settings", quests: "Quests", questsTitle: "Missions",
+                howToPlay: "How to Play", selectMode: "Select Mode", classic: "Classic", endless: "Endless", speedtrap: "Speed Trap", twoPlayer: "2 Player (Versus)", back: "Back",
+                wallet: "WALLET", shopTitle: "Cyber Shop", walletLabel: "Wallet:", score: "SCORE", gameOver: "Game Over", p1Wins: "PLAYER 1 WINS!", p2Wins: "PLAYER 2 WINS!",
+                playAgain: "Play Again", mainMenu: "Main Menu", owned: "OWNED", claim: "Claim", claimed: "Claimed", pauseTitle: "PAUSED", resume: "Resume", quit: "Quit to Menu",
+                powers: "Powers", skins: "Skins", upgrades: "Upgrades", equip: "Equip", equipped: "EQUIPPED", max: "MAX", locked: "LOCKED",
+                profile: "Profile", profileTitle: "Cyber Profile", statGames: "Games Played", statFood: "Food Eaten", statBoss: "Bosses Slain", statCombo: "Max Combo",
+                dailyTitle: "Daily Login", dailyDesc: "Come back every day for bigger rewards!", day: "Day",
+                companionTitle: "Cyber Pet", companionDesc: "Collects items automatically.", ghostTitle: "Ghost", ghostDesc: "Pass walls.", multTitle: "Multiplier", multDesc: "2x Coins.", turboTitle: "Turbo", turboDesc: "Speed boost.", dietTitle: "Diet", dietDesc: "Halves length.", slowTitle: "Slow-Mo", slowDesc: "Slows time.", empTitle: "EMP Blast", empDesc: "Destroys all lasers.",
+                upgGhost: "Ghost Duration", upgGhostDesc: "Increases Ghost time.", upgMagnet: "Magnet Range", upgMagnetDesc: "Increases pull distance.", upgCombo: "Combo Time", upgComboDesc: "More time for combos.", upgScore: "Score Multiplier", upgScoreDesc: "Earn more points.",
+                rainbowTitle: "Rainbow Legend", phantomTitle: "Phantom", goldTitle: "Solid Gold", glitchTitle: "Glitch Entity", glitchDesc: "Day 7 Daily Reward.", defaultSkin: "Default Look.", cosmetic: "Cosmetic color.",
+                q_games: "Play 5 Games", q_coins: "Collect 50 Coins", q_score: "Reach 300 Score", q_drone: "Catch 2 Drones",
+                audio: "Audio:", baseSpeed: "Base Speed:", slow: "SLOW", normal: "NORMAL", fast: "FAST", on: "ON", off: "OFF", crtFilter: "CRT Filter:", gridBg: "Neon Grid:", ghostReplay: "Ghost Replay:",
+                tut1: "🎮 <b>CONTROLS:</b> Use WASD, Arrow keys, or Swipe on your screen. In 2P Mode: P1 uses WASD, P2 uses Arrows.",
+                tut2: "🍎 <b>MECHANICS:</b> Eat food to build Combos! Catch Drones for big points. Eat <b>[?] Loot Boxes</b> for random epic effects. Jump into Portals!",
+                tut3: "⚠️ <b>DANGERS:</b> Don't hit walls or tails. Watch out for Red Lasers!",
+                tut4: "⚡ <b>POWERS:</b> Buy Powers and Upgrades! Space(Ghost), Shift(2x), E(Turbo), Q(Diet), X(Slow-Mo), C(EMP).",
+                tut5: "👾 <b>BOSS FIGHT:</b> Reach 300 Score to summon the Core Boss. Eat its 4 Shield Nodes to destroy it!"
+            },
+            tr: {
+                title: "Neon Yılan", play: "Oyna", shop: "Mağaza", settings: "Ayarlar", quests: "Görevler", questsTitle: "Görevler",
+                howToPlay: "Nasıl Oynanır", selectMode: "Mod Seç", classic: "Klasik", endless: "Sonsuz", speedtrap: "Hız Tuzağı", twoPlayer: "2 Oyuncu (Versus)", back: "Geri",
+                wallet: "CÜZDAN", shopTitle: "Siber Mağaza", walletLabel: "Bakiye:", score: "SKOR", gameOver: "Oyun Bitti", p1Wins: "1. OYUNCU KAZANDI!", p2Wins: "2. OYUNCU KAZANDI!",
+                playAgain: "Tekrar Oyna", mainMenu: "Ana Menü", owned: "ALINDI", claim: "Al", claimed: "Alındı", pauseTitle: "DURAKLATILDI", resume: "Devam Et", quit: "Menüye Dön",
+                powers: "Güçler", skins: "Renkler", upgrades: "Geliştirmeler", equip: "Kuşan", equipped: "KUŞANILDI", max: "MAKS", locked: "KİLİTLİ",
+                profile: "Profil", profileTitle: "Siber Profil", statGames: "Oynanan Oyun", statFood: "Yenen Yem", statBoss: "Kesilen Boss", statCombo: "Maks Kombo",
+                dailyTitle: "Günlük Ödül", dailyDesc: "Büyük ödüller için her gün geri dön!", day: "Gün",
+                companionTitle: "Siber Yoldaş", companionDesc: "Eşyaları otomatik toplar.", ghostTitle: "Hayalet", ghostDesc: "Duvar geç.", multTitle: "Çarpan", multDesc: "2x Altın.", turboTitle: "Turbo", turboDesc: "Hızlandırır.", dietTitle: "Diyet", dietDesc: "Boyu kısaltır.", slowTitle: "Zaman Bükücü", slowDesc: "Zamanı yavaşlatır.", empTitle: "EMP Patlaması", empDesc: "Tüm lazerleri siler.",
+                upgGhost: "Hayalet Süresi", upgGhostDesc: "Süreyi uzatır.", upgMagnet: "Mıknatıs Menzili", upgMagnetDesc: "Çekim mesafesini artırır.", upgCombo: "Kombo Süresi", upgComboDesc: "Kombo süresini uzatır.", upgScore: "Skor Çarpanı", upgScoreDesc: "Kalıcı daha fazla puan.",
+                rainbowTitle: "Gökkuşağı", phantomTitle: "Karanlık Madde", goldTitle: "Saf Altın", glitchTitle: "Hata (Glitch)", glitchDesc: "7. Gün Ödülü.", defaultSkin: "Varsayılan.", cosmetic: "Kozmetik renk.",
+                q_games: "5 Oyun Oyna", q_coins: "50 Altın Topla", q_score: "300 Skora Ulaş", q_drone: "2 Drone Yakala",
+                audio: "Ses:", baseSpeed: "Temel Hız:", slow: "YAVAŞ", normal: "NORMAL", fast: "HIZLI", on: "AÇIK", off: "KAPALI", crtFilter: "CRT Filtre:", gridBg: "Neon Izgara:", ghostReplay: "Hayalet Tekrarı:",
+                tut1: "🎮 <b>KONTROLLER:</b> WASD, Yön tuşları veya ekranda kaydırma kullan. 2P Modunda: P1 WASD, P2 Okları kullanır.",
+                tut2: "🍎 <b>MEKANİKLER:</b> Kombo için hızlı yem ye! Rastgele etkiler için <b>[?] Kutularını</b> al. Portallara gir!",
+                tut3: "⚠️ <b>TEHLİKELER:</b> Duvarlara veya kuyruklara çarpma. Kırmızı Lazerlere DİKKAT ET!",
+                tut4: "⚡ <b>GÜÇLER:</b> Güçler ve Kalıcı Geliştirmeler satın al! Boşluk(Hayalet), Shift(Çarpan), E(Turbo), Q(Diyet), X(Yavaşlatma), C(EMP).",
+                tut5: "👾 <b>BOSS SAVAŞI:</b> Boss'u çağırmak için 300 Skora ulaş. Onu yok etmek için 4 Kalkan Düğümünü ye!"
+            }
+        };
+
+        const langManager = {
+            currentLang: localStorage.getItem('neonSnake_lang') || 'tr',
+            init() { this.updateDOM(); },
+            toggleLang() { this.currentLang = this.currentLang === 'tr' ? 'en' : 'tr'; localStorage.setItem('neonSnake_lang', this.currentLang); this.updateDOM(); settingsManager.updateLabels(); economyManager.updateButtons(); questManager.render(); upgradeManager.render(); dailyManager.render(); },
+            get(key) { return translations[this.currentLang][key] || key; },
+            updateDOM() { 
+                document.querySelectorAll('[data-i18n]').forEach(el => { el.innerHTML = this.get(el.getAttribute('data-i18n')); }); 
+                document.getElementById('tut-text-1').innerHTML = this.get('tut1'); document.getElementById('tut-text-2').innerHTML = this.get('tut2'); document.getElementById('tut-text-3').innerHTML = this.get('tut3'); document.getElementById('tut-text-4').innerHTML = this.get('tut4'); document.getElementById('tut-text-5').innerHTML = this.get('tut5');
+                statsManager.render();
+            }
+        };
+
+        const audioManager = {
+            ctx: null, enabled: true, init() { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); },
+            playTone(freq, type, duration, vol=0.1) {
+                if (!this.enabled) return; this.init(); const osc = this.ctx.createOscillator(); const gain = this.ctx.createGain();
+                osc.type = type; osc.frequency.setValueAtTime(freq, this.ctx.currentTime); gain.gain.setValueAtTime(vol, this.ctx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+                osc.connect(gain); gain.connect(this.ctx.destination); osc.start(); osc.stop(this.ctx.currentTime + duration);
+            },
+            eat() { this.playTone(600, 'sine', 0.1); }, coin() { this.playTone(1200, 'square', 0.1, 0.05); setTimeout(()=>this.playTone(1600, 'square', 0.1, 0.05), 100); },
+            die() { this.playTone(150, 'sawtooth', 0.5, 0.2); }, droneEat() { this.playTone(800, 'sine', 0.1); setTimeout(()=>this.playTone(1200, 'sine', 0.2), 100); },
+            laser() { this.playTone(200, 'square', 0.2, 0.05); }, emp() { this.playTone(100, 'sawtooth', 0.6, 0.2); setTimeout(()=>this.playTone(50, 'square', 0.4, 0.3), 100); },
+            bossSpawn() { this.playTone(80, 'square', 2.0, 0.3); }, loot() { this.playTone(900, 'sine', 0.2); setTimeout(()=>this.playTone(1400, 'sine', 0.3), 150); }
+        };
+
+        const statsManager = {
+            data: JSON.parse(localStorage.getItem('ns_stats')) || { games: 0, food: 0, bosses: 0, maxCombo: 0 },
+            add(key, amount=1) { this.data[key] += amount; this.save(); }, updateCombo(combo) { if(combo > this.data.maxCombo) { this.data.maxCombo = combo; this.save(); } },
+            save() { localStorage.setItem('ns_stats', JSON.stringify(this.data)); this.render(); },
+            render() {
+                let d = this.data; let g = document.getElementById('stat-games'); if(g) g.innerText = d.games; let f = document.getElementById('stat-food'); if(f) f.innerText = d.food;
+                let b = document.getElementById('stat-boss'); if(b) b.innerText = d.bosses; let c = document.getElementById('stat-combo'); if(c) c.innerText = d.maxCombo;
+            }
+        };
+
+        const dailyManager = {
+            streak: parseInt(localStorage.getItem('ns_daily_streak')) || 0, lastDate: parseInt(localStorage.getItem('ns_daily_date')) || 0, readyToClaim: false,
+            init() {
+                let today = new Date().setHours(0,0,0,0); let diff = today - this.lastDate;
+                if (diff > 0) {
+                    if (diff === 86400000 && this.streak < 7) { this.streak++; } else { this.streak = 1; }
+                    this.readyToClaim = true; this.render(); setTimeout(() => uiManager.showScreen('daily-reward-menu'), 500);
+                }
+            },
+            claim() {
+                if(!this.readyToClaim) return;
+                if (this.streak === 7) { economyManager.skins.glitch = true; economyManager.save(); economyManager.updateButtons(); } else { economyManager.addCoins(this.streak * 50); }
+                audioManager.coin(); this.lastDate = new Date().setHours(0,0,0,0); this.readyToClaim = false;
+                localStorage.setItem('ns_daily_streak', this.streak); localStorage.setItem('ns_daily_date', this.lastDate); uiManager.showScreen('main-menu');
+            },
+            render() {
+                const container = document.getElementById('daily-grid-container'); if(!container) return; container.innerHTML = '';
+                for(let i=1; i<=7; i++) {
+                    let reward = i < 7 ? `+${i*50} 🪙` : 'GLITCH SKIN'; let isGlitch = i === 7 ? 'glitch-day' : ''; let state = '';
+                    if(i < this.streak || (!this.readyToClaim && i === this.streak)) state = 'claimed'; else if(i === this.streak && this.readyToClaim) state = 'active';
+                    container.innerHTML += `<div class="daily-day ${isGlitch} ${state}"><span>${langManager.get('day')} ${i}</span><strong>${reward}</strong></div>`;
+                }
+                let btn = document.getElementById('btn-claim-daily'); if(!this.readyToClaim) { btn.disabled = true; btn.innerText = langManager.get('claimed'); btn.style.borderColor = 'gray'; btn.style.color = 'gray'; }
+            }
+        };
+
+        const settingsManager = {
+            audioEnabled: localStorage.getItem('ns_set_audio') !== 'false', baseSpeedIndex: parseInt(localStorage.getItem('ns_set_speed')) || 1, crtEnabled: localStorage.getItem('ns_set_crt') !== 'false', gridEnabled: localStorage.getItem('ns_set_grid') !== 'false', ghostEnabled: localStorage.getItem('ns_set_ghost') !== 'false', speeds: [180, 280, 420], speedKeys: ['slow', 'normal', 'fast'],
+            init() { audioManager.enabled = this.audioEnabled; this.applyCRT(); this.updateLabels(); },
+            toggleAudio() { this.audioEnabled = !this.audioEnabled; audioManager.enabled = this.audioEnabled; localStorage.setItem('ns_set_audio', this.audioEnabled); this.updateLabels(); if(this.audioEnabled) audioManager.init(); },
+            toggleSpeed() { this.baseSpeedIndex = (this.baseSpeedIndex + 1) % 3; localStorage.setItem('ns_set_speed', this.baseSpeedIndex); this.updateLabels(); },
+            toggleCRT() { this.crtEnabled = !this.crtEnabled; localStorage.setItem('ns_set_crt', this.crtEnabled); this.applyCRT(); this.updateLabels(); },
+            toggleGrid() { this.gridEnabled = !this.gridEnabled; localStorage.setItem('ns_set_grid', this.gridEnabled); this.updateLabels(); },
+            toggleGhost() { this.ghostEnabled = !this.ghostEnabled; localStorage.setItem('ns_set_ghost', this.ghostEnabled); this.updateLabels(); },
+            getSpeed() { return this.speeds[this.baseSpeedIndex]; },
+            applyCRT() { document.getElementById('crt-overlay').style.display = this.crtEnabled ? 'block' : 'none'; },
+            updateLabels() { 
+                document.getElementById('btn-audio').innerText = `${langManager.get('audio')} ${this.audioEnabled ? langManager.get('on') : langManager.get('off')}`; document.getElementById('btn-speed').innerText = `${langManager.get('baseSpeed')} ${langManager.get(this.speedKeys[this.baseSpeedIndex])}`; 
+                document.getElementById('btn-crt').innerText = `${langManager.get('crtFilter')} ${this.crtEnabled ? langManager.get('on') : langManager.get('off')}`; document.getElementById('btn-grid').innerText = `${langManager.get('gridBg')} ${this.gridEnabled ? langManager.get('on') : langManager.get('off')}`; 
+                let btnGhost = document.getElementById('btn-ghost-replay'); if(btnGhost) btnGhost.innerText = `${langManager.get('ghostReplay')} ${this.ghostEnabled ? langManager.get('on') : langManager.get('off')}`;
+            }
+        };
+
+        const upgradeManager = {
+            data: JSON.parse(localStorage.getItem('ns_upgrades')) || { ghost: 0, magnet: 0, combo: 0, score: 0 }, maxLevels: { ghost: 3, magnet: 3, combo: 3, score: 3 }, costs: { ghost: [200, 400, 800], magnet: [250, 500, 1000], combo: [300, 600, 1200], score: [500, 1000, 2000] },
+            buy(type) { let lvl = this.data[type]; if (lvl < this.maxLevels[type]) { let cost = this.costs[type][lvl]; if (economyManager.wallet >= cost) { economyManager.wallet -= cost; this.data[type]++; this.save(); economyManager.save(); uiManager.updateHUD(gameManager.score, economyManager.wallet, gameManager.mode); this.render(); audioManager.coin(); if(type === 'ghost') powerupManager.durations.ghost = this.getVal('ghost'); } } },
+            save() { localStorage.setItem('ns_upgrades', JSON.stringify(this.data)); },
+            getVal(type) { let lvl = this.data[type]; if(type === 'ghost') return [5, 6, 7, 8][lvl]; if(type === 'magnet') return [200, 250, 300, 400][lvl]; if(type === 'combo') return [3.0, 4.0, 5.0, 6.0][lvl]; if(type === 'score') return [1.0, 1.2, 1.5, 2.0][lvl]; },
+            render() {
+                const container = document.getElementById('shop-upgrades'); if(!container) return; container.innerHTML = '';
+                let keys = ['ghost', 'magnet', 'combo', 'score']; let langKeys = ['upgGhost', 'upgMagnet', 'upgCombo', 'upgScore']; let descs = ['upgGhostDesc', 'upgMagnetDesc', 'upgComboDesc', 'upgScoreDesc'];
+                keys.forEach((k, i) => {
+                    let lvl = this.data[k]; let max = this.maxLevels[k]; let cost = lvl < max ? this.costs[k][lvl] : 'MAX'; let btnState = (lvl < max && economyManager.wallet >= cost) ? `onclick="upgradeManager.buy('${k}')"` : 'disabled'; let btnText = lvl < max ? `${cost} 🪙` : langManager.get('max'); let color = lvl === max ? 'var(--coin-glow)' : 'var(--primary-glow)';
+                    container.innerHTML += `<div class="list-item"><div><h3 style="color:${color}">${langManager.get(langKeys[i])} <span style="font-size:0.8em; color:#fff">[Lvl ${lvl}/${max}]</span></h3><p>${langManager.get(descs[i])}</p></div><button ${btnState} style="${lvl===max ? 'border-color:gray; color:gray;' : ''}">${btnText}</button></div>`;
+                });
+            }
+        };
+
+        const questManager = {
+            progress: JSON.parse(localStorage.getItem('ns_q_prog')) || { games: 0, coins: 0, bestScore: 0, drones: 0 }, claimed: JSON.parse(localStorage.getItem('ns_q_claim')) || {},
+            quests: [ { id: 'q1', langKey: 'q_games', type: 'games', target: 5, reward: 50 }, { id: 'q2', langKey: 'q_coins', type: 'coins', target: 50, reward: 100 }, { id: 'q3', langKey: 'q_score', type: 'bestScore', target: 300, reward: 150 }, { id: 'q4', langKey: 'q_drone', type: 'drones', target: 2, reward: 200 } ],
+            addProgress(type, amount=1) { if(type === 'bestScore') { if(amount > this.progress.bestScore) this.progress.bestScore = amount; } else { this.progress[type] += amount; } this.save(); },
+            claim(id) { let q = this.quests.find(x=>x.id===id); if(q && this.progress[q.type] >= q.target && !this.claimed[id]) { this.claimed[id] = true; economyManager.addCoins(q.reward); this.save(); this.render(); audioManager.coin(); } },
+            save() { localStorage.setItem('ns_q_prog', JSON.stringify(this.progress)); localStorage.setItem('ns_q_claim', JSON.stringify(this.claimed)); },
+            render() {
+                const container = document.getElementById('quests-container'); container.innerHTML = '';
+                this.quests.forEach(q => { let curr = Math.min(this.progress[q.type], q.target); let percent = (curr / q.target) * 100; let isDone = curr >= q.target; let isClaimed = this.claimed[q.id]; let btnText = isClaimed ? langManager.get('claimed') : (isDone ? langManager.get('claim') : `${curr}/${q.target}`); let btnState = (isDone && !isClaimed) ? `onclick="questManager.claim('${q.id}')"` : 'disabled'; container.innerHTML += `<div class="list-item"><div><h3>${langManager.get(q.langKey)} <span style="color:var(--coin-glow)">(+${q.reward}🪙)</span></h3><div class="q-progress-bg"><div class="q-progress-fill" style="width:${percent}%"></div></div></div><button ${btnState} style="${isDone && !isClaimed ? 'border-color:var(--coin-glow); color:var(--coin-glow);' : ''}">${btnText}</button></div>`; });
+            }
+        };
+
+        const scoreManager = { getBest(mode) { return parseInt(localStorage.getItem(`neonSnake_best_${mode}`)) || 0; }, saveBest(mode, score) { questManager.addProgress('bestScore', score); let best = this.getBest(mode); if (score > best) { localStorage.setItem(`neonSnake_best_${mode}`, score); return true; } return false; } };
+
+        const uiManager = {
+            currentScreen: 'main-menu',
+            showScreen(screenId) {
+                document.querySelectorAll('.screen').forEach(el => el.classList.remove('active')); if (screenId) { const target = document.getElementById(screenId); if(target) target.classList.add('active'); } this.currentScreen = screenId;
+                document.getElementById('lang-toggle-btn').style.display = (screenId && screenId !== 'pause-menu') ? 'block' : 'none';
+                if(screenId === 'shop-menu') { document.getElementById('shop-wallet').innerText = economyManager.wallet; economyManager.updateButtons(); upgradeManager.render(); }
+                if(screenId === 'quests-menu') { questManager.render(); } if(screenId === 'profile-menu') { statsManager.render(); }
+                const isMobile = window.innerWidth <= 768; document.getElementById('mobile-controls').classList.toggle('active', !screenId && isMobile && !gameManager.isPaused && gameManager.mode !== '2player');
+            },
+            switchShopTab(tab) { document.querySelectorAll('.shop-tab').forEach(el => el.classList.remove('active')); document.querySelectorAll('.shop-tab-content').forEach(el => el.classList.remove('active')); event.target.classList.add('active'); document.getElementById(`shop-${tab}`).classList.add('active'); },
+            updateHUD(score, wallet, mode) { document.getElementById('score-val').innerText = score; document.getElementById('wallet-val').innerText = wallet + " 🪙"; document.getElementById('best-score-hud').innerText = `BEST: ${scoreManager.getBest(mode)}`; },
+            toggleHUD(show) { document.getElementById('hud').classList.toggle('active', show); }
+        };
+
+        const economyManager = {
+            wallet: parseInt(localStorage.getItem('neonSnake_wallet')) || 0, inventory: JSON.parse(localStorage.getItem('neonSnake_inventory')) || { companion:false, ghost:false, magnet:false, multiplier:false, turbo:false, diet:false, emp:false, slowmo:false }, skins: JSON.parse(localStorage.getItem('neonSnake_skins')) || { default: true, rainbow: false, gold: false, phantom: false, glitch: false }, equippedSkin: localStorage.getItem('neonSnake_eq_skin') || 'default',
+            addCoins(amount) { this.wallet += amount; questManager.addProgress('coins', amount); this.save(); uiManager.updateHUD(gameManager.score, this.wallet, gameManager.mode); upgradeManager.render(); },
+            buyItem(item, price) { if (this.wallet >= price && !this.inventory[item]) { this.wallet -= price; this.inventory[item] = true; this.save(); document.getElementById('shop-wallet').innerText = this.wallet; this.updateButtons(); audioManager.coin(); upgradeManager.render(); } },
+            buySkin(skin, price) { if (this.wallet >= price && !this.skins[skin]) { this.wallet -= price; this.skins[skin] = true; this.equipSkin(skin); this.save(); document.getElementById('shop-wallet').innerText = this.wallet; this.updateButtons(); audioManager.coin(); upgradeManager.render(); } },
+            equipSkin(skin) { if(this.skins[skin]) { this.equippedSkin = skin; this.save(); this.updateButtons(); } },
+            save() { localStorage.setItem('neonSnake_wallet', this.wallet); localStorage.setItem('neonSnake_inventory', JSON.stringify(this.inventory)); localStorage.setItem('neonSnake_skins', JSON.stringify(this.skins)); localStorage.setItem('neonSnake_eq_skin', this.equippedSkin); },
+            updateButtons() {
+                ['companion', 'ghost', 'multiplier', 'turbo', 'diet', 'emp', 'slowmo'].forEach(item => { const btn = document.getElementById(`btn-buy-${item}`); if(btn && this.inventory[item]) { btn.innerText = langManager.get('owned'); btn.disabled = true; } });
+                ['default', 'rainbow', 'phantom', 'gold'].forEach(skin => { const btn = document.getElementById(`btn-skin-${skin}`); if(btn) { if(this.equippedSkin === skin) { btn.innerText = langManager.get('equipped'); btn.disabled = true; btn.style.color = 'var(--bg-color)'; btn.style.background = 'var(--primary-glow)';} else if(this.skins[skin]) { btn.innerText = langManager.get('equip'); btn.disabled = false; btn.style.background = 'transparent'; btn.style.color = 'var(--primary-glow)';} } });
+                const btnGlitch = document.getElementById('btn-skin-glitch'); if(btnGlitch) { if(this.equippedSkin === 'glitch') { btnGlitch.innerText = langManager.get('equipped'); btnGlitch.disabled = true; btnGlitch.style.color = 'var(--bg-color)'; btnGlitch.style.background = '#ff00ff'; } else if(this.skins.glitch) { btnGlitch.innerText = langManager.get('equip'); btnGlitch.disabled = false; btnGlitch.style.background = 'transparent'; btnGlitch.style.color = '#ff00ff'; btnGlitch.style.borderColor = '#ff00ff'; } else { btnGlitch.innerText = langManager.get('locked'); btnGlitch.disabled = true; } }
+            }
+        };
+
+        const inputManager = {
+            keys: {}, p1Dir: { x: 1, y: 0 }, p2Dir: { x: -1, y: 0 }, p1Last: {x:1, y:0}, p2Last: {x:-1, y:0}, p1Chg: false, p2Chg: false, initialized: false, touchStartX: 0, touchStartY: 0,
+            init() {
+                if(this.initialized) return; this.initialized = true;
+                window.addEventListener('keydown', (e) => {
+                    if (e.code === 'Escape' || e.code === 'KeyP') { gameManager.togglePause(); return; } if (gameManager.isPaused) return;
+                    this.keys[e.code] = true;
+                    if (!this.p1Chg) {
+                        let newD = null; if ((e.code === 'KeyW') && this.p1Last.y === 0) newD = { x: 0, y: -1 }; else if ((e.code === 'KeyS') && this.p1Last.y === 0) newD = { x: 0, y: 1 }; else if ((e.code === 'KeyA') && this.p1Last.x === 0) newD = { x: -1, y: 0 }; else if ((e.code === 'KeyD') && this.p1Last.x === 0) newD = { x: 1, y: 0 };
+                        if (gameManager.mode !== '2player') { if ((e.code === 'ArrowUp') && this.p1Last.y === 0) newD = { x: 0, y: -1 }; else if ((e.code === 'ArrowDown') && this.p1Last.y === 0) newD = { x: 0, y: 1 }; else if ((e.code === 'ArrowLeft') && this.p1Last.x === 0) newD = { x: -1, y: 0 }; else if ((e.code === 'ArrowRight') && this.p1Last.x === 0) newD = { x: 1, y: 0 }; }
+                        if (newD) { this.p1Dir = newD; this.p1Chg = true; }
+                    }
+                    if(gameManager.mode === '2player' && !this.p2Chg) {
+                        let newD = null; if ((e.code === 'ArrowUp') && this.p2Last.y === 0) newD = { x: 0, y: -1 }; else if ((e.code === 'ArrowDown') && this.p2Last.y === 0) newD = { x: 0, y: 1 }; else if ((e.code === 'ArrowLeft') && this.p2Last.x === 0) newD = { x: -1, y: 0 }; else if ((e.code === 'ArrowRight') && this.p2Last.x === 0) newD = { x: 1, y: 0 };
+                        if (newD) { this.p2Dir = newD; this.p2Chg = true; }
+                    }
+                    if (gameManager.isPlaying && gameManager.mode !== '2player') {
+                        if (e.code === 'Space' && economyManager.inventory.ghost) powerupManager.activate('ghost');
+                        if (e.code === 'ShiftLeft' && economyManager.inventory.multiplier) powerupManager.activate('multiplier');
+                        if (e.code === 'KeyE' && economyManager.inventory.turbo) powerupManager.activate('turbo');
+                        if (e.code === 'KeyQ' && economyManager.inventory.diet) powerupManager.activateDiet();
+                        if (e.code === 'KeyX' && economyManager.inventory.slowmo) powerupManager.activate('slowmo');
+                        if (e.code === 'KeyC' && economyManager.inventory.emp) powerupManager.activateEMP();
+                    }
+                });
+                window.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
+                window.addEventListener('touchstart', e => { this.touchStartX = e.changedTouches[0].screenX; this.touchStartY = e.changedTouches[0].screenY; }, {passive: false});
+                window.addEventListener('touchmove', e => { if(gameManager.isPlaying && !gameManager.isPaused) e.preventDefault(); }, {passive: false});
+                window.addEventListener('touchend', e => {
+                    if(!gameManager.isPlaying || gameManager.isPaused || this.p1Chg || gameManager.mode === '2player') return;
+                    let dx = e.changedTouches[0].screenX - this.touchStartX; let dy = e.changedTouches[0].screenY - this.touchStartY;
+                    if(Math.abs(dx) > 30 || Math.abs(dy) > 30) {
+                        let newD = null;
+                        if (Math.abs(dx) > Math.abs(dy)) { if(dx > 0 && this.p1Last.x === 0) newD = {x: 1, y: 0}; else if(dx < 0 && this.p1Last.x === 0) newD = {x: -1, y: 0}; } else { if(dy > 0 && this.p1Last.y === 0) newD = {x: 0, y: 1}; else if(dy < 0 && this.p1Last.y === 0) newD = {x: 0, y: -1}; }
+                        if(newD) { this.p1Dir = newD; this.p1Chg = true; }
+                    }
+                });
+            },
+            update() { this.p1Last = { ...this.p1Dir }; this.p2Last = { ...this.p2Dir }; this.p1Chg = false; this.p2Chg = false; },
+            getDir(isP2) { return isP2 ? this.p2Dir : this.p1Dir; }
+        };
+
+        const powerupManager = {
+            active: { ghost: false, multiplier: false, turbo: false, slowmo: false }, timers: { ghost: 0, multiplier: 0, turbo: 0, diet: 0, emp: 0, slowmo: 0 }, durations: { ghost: 5, multiplier: 10, turbo: 3, diet: 20, emp: 15, slowmo: 5 },
+            reset() { this.durations.ghost = upgradeManager.getVal('ghost'); for(let k in this.active) this.active[k]=false; for(let k in this.timers) { this.timers[k]=0; let el = document.getElementById(`${k}-cd`); if(el) el.style.display='none'; } },
+            activate(type) { if (this.timers[type] <= 0 && economyManager.inventory[type]) { this.active[type] = true; this.timers[type] = this.durations[type]; document.getElementById(`${type}-cd`).style.display='block'; audioManager.playTone(400, 'sine', 0.3);} },
+            activateDiet() { if (this.timers.diet <= 0 && economyManager.inventory.diet && gameManager.snakes[0].targetLength > 10) { gameManager.snakes[0].targetLength = Math.max(10, Math.floor(gameManager.snakes[0].targetLength / 2)); const keep = Math.floor(gameManager.snakes[0].pathHistory.length / 2); gameManager.snakes[0].pathHistory = gameManager.snakes[0].pathHistory.slice(0, keep); this.timers.diet = this.durations.diet; document.getElementById('diet-cd').style.display='block'; audioManager.playTone(400, 'sine', 0.3);} },
+            activateEMP() { if (this.timers.emp <= 0 && economyManager.inventory.emp) { gameManager.lasers.forEach(l => { gameManager.spawnParticles(l.x + (l.isVertical?5:l.length/2), l.y + (l.isVertical?l.length/2:5), 'var(--emp-glow)', 30); }); gameManager.lasers = []; this.timers.emp = this.durations.emp; document.getElementById('emp-cd').style.display='block'; audioManager.emp(); gameManager.triggerShake(); } },
+            update(dt) { for(let t in this.timers) { if(this.timers[t]>0) { this.timers[t]-=dt; document.querySelector(`#${t}-cd .cooldown-bar`).style.transform = `scaleX(${(this.timers[t]/this.durations[t])})`; if(this.timers[t]<=0) { if(this.active[t]!==undefined) this.active[t]=false; document.getElementById(`${t}-cd`).style.display='none'; } } } }
+        };
+
+        /** OYUN NESNELERİ **/
+        class FloatingText {
+            constructor(x, y, text, color) { this.x=x; this.y=y; this.text=text; this.color=color; this.life=1.0; }
+            update(dt) { this.y -= 40*dt; this.life -= dt; return this.life <= 0; }
+            draw() { ctx.fillStyle=this.color; ctx.globalAlpha=Math.max(0,this.life); ctx.font="bold 16px 'Segoe UI'"; ctx.fillText(this.text, this.x-20, this.y); ctx.globalAlpha=1; }
+        }
+
+        class Particle {
+            constructor(x, y, color, isDeath=false) { this.x = x; this.y = y; this.color = color; let speedMult = isDeath ? 800 : 300; this.vx = (Math.random() - 0.5) * speedMult; this.vy = (Math.random() - 0.5) * speedMult; this.life = 1.0; this.decay = Math.random() * 2 + 1.5; this.size = Math.random() * 4 + 2; }
+            update(dt) { this.x += this.vx * dt; this.y += this.vy * dt; this.life -= this.decay * dt; return this.life <= 0; }
+            draw() { ctx.fillStyle = this.color; ctx.globalAlpha = Math.max(0, this.life); ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1; }
+        }
+
+        class PortalPair {
+            constructor() { let pad = WALL_MARGIN + 30; this.p1 = { x: random(pad, canvas.width-pad), y: random(pad, canvas.height-pad), r: 20, c: '#00ffff' }; this.p2 = { x: random(pad, canvas.width-pad), y: random(pad, canvas.height-pad), r: 20, c: '#ffaa00' }; this.life = 20; this.angle = 0; audioManager.playTone(500, 'sine', 0.5); }
+            update(dt) { this.life -= dt; this.angle += dt*3; return this.life <= 0; }
+            draw() { ctx.save(); ctx.lineWidth = 3; [this.p1, this.p2].forEach((p) => { ctx.strokeStyle = p.c; ctx.shadowColor = p.c; ctx.shadowBlur = 15; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, this.angle, this.angle + Math.PI); ctx.stroke(); ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.5, -this.angle, -this.angle + Math.PI); ctx.stroke(); }); ctx.restore(); }
+        }
+
+        class LootBox {
+            constructor() { let pad = WALL_MARGIN + 30; this.x = random(pad, canvas.width-pad); this.y = random(pad, canvas.height-pad); this.r = 12; this.life = 15; this.pulse = 0; }
+            update(dt) { this.life -= dt; this.pulse += dt*8; return this.life <= 0; }
+            draw() { ctx.save(); ctx.fillStyle = `rgba(255, 255, 255, ${0.5 + Math.sin(this.pulse)*0.5})`; ctx.shadowColor = '#fff'; ctx.shadowBlur = 20; ctx.fillRect(this.x - this.r, this.y - this.r, this.r*2, this.r*2); ctx.fillStyle = '#000'; ctx.font = "bold 14px Arial"; ctx.fillText("?", this.x - 4, this.y + 5); ctx.restore(); }
+        }
+
+        class PetDrone {
+            constructor(snake) { this.snake = snake; this.x = snake.x; this.y = snake.y; this.r = 5; this.angle = 0; this.target = null; }
+            update(dt) {
+                this.angle += dt * 4;
+                if(!this.target || distance(this.x, this.y, this.target.x, this.target.y) < 5) {
+                    let items = [...gameManager.coins, gameManager.food, ...gameManager.loots]; let closest = null; let minD = 200; 
+                    items.forEach(i => { if(i) { let d = distance(this.snake.x, this.snake.y, i.x, i.y); if(d < minD) { minD = d; closest = i; } } }); this.target = closest;
+                }
+                let tX = this.target ? this.target.x : this.snake.x + Math.cos(this.angle) * 40; let tY = this.target ? this.target.y : this.snake.y + Math.sin(this.angle) * 40;
+                this.x += (tX - this.x) * 5 * dt; this.y += (tY - this.y) * 5 * dt;
+            }
+            draw() { ctx.save(); ctx.fillStyle = '#0f0'; ctx.shadowColor = '#0f0'; ctx.shadowBlur = 10; ctx.beginPath(); ctx.arc(this.x, this.y, this.r, 0, Math.PI*2); ctx.fill(); ctx.restore(); }
+        }
+
+        class BossCore {
+            constructor() {
+                this.x = canvas.width/2; this.y = canvas.height/2; this.hp = 4; this.timer = 0; let pad = WALL_MARGIN + 120;
+                this.nodes = [ {x: pad, y: pad, a: true}, {x: canvas.width-pad, y: pad, a: true}, {x: pad, y: canvas.height-pad, a: true}, {x: canvas.width-pad, y: canvas.height-pad, a: true} ]; audioManager.bossSpawn(); gameManager.triggerShake();
+            }
+            update(dt, hX, hY) {
+                this.timer += dt; if(this.timer > 2.5 && !powerupManager.active.slowmo) { this.timer = 0; gameManager.lasers.push(new LaserObstacle()); } 
+                for(let n of this.nodes) { if(n.a && distance(n.x, n.y, hX, hY) < 15 + gameManager.snakes[0].radius) { n.a = false; this.hp--; gameManager.spawnParticles(n.x, n.y, '#f00', 30); audioManager.eat(); gameManager.triggerShake(); } }
+                return this.hp <= 0;
+            }
+            draw() {
+                ctx.save(); ctx.fillStyle = 'var(--boss-glow)'; ctx.shadowColor = 'var(--boss-glow)'; ctx.shadowBlur = 30 + Math.sin(performance.now()/100)*20; ctx.beginPath(); ctx.arc(this.x, this.y, 40 + Math.sin(performance.now()/200)*10, 0, Math.PI*2); ctx.fill();
+                for(let n of this.nodes) { if(n.a) { ctx.fillStyle = '#ff007f'; ctx.shadowBlur = 10; ctx.beginPath(); ctx.arc(n.x, n.y, 15, 0, Math.PI*2); ctx.fill(); ctx.strokeStyle = '#f00'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(this.x, this.y); ctx.lineTo(n.x, n.y); ctx.stroke(); } } ctx.restore();
+            }
+        }
+
+        class Drone {
+            constructor() { this.x=canvas.width/2; this.y=canvas.height/2; this.radius=12; this.color= 'var(--drone-glow)'; this.pulse=0; this.spawn(); }
+            spawn() { 
+                let pad = WALL_MARGIN + 20; let valid = false; let attempts = 0;
+                while(!valid && attempts < 50) { this.x = random(pad, canvas.width - pad); this.y = random(pad, canvas.height - pad); valid = true; if (gameManager.boss) { if (distance(this.x, this.y, canvas.width/2, canvas.height/2) < 150) valid = false; for (let n of gameManager.boss.nodes) { if (distance(this.x, this.y, n.x, n.y) < 60) valid = false; } } attempts++; }
+            }
+            update(dt, hX, hY) {
+                this.pulse += dt*10; let dist = distance(this.x, this.y, hX, hY); let avoidSpeed = powerupManager.active.slowmo ? 50 : 150; 
+                if(dist < 250) { this.x += ((this.x - hX) / dist) * avoidSpeed * dt; this.y += ((this.y - hY) / dist) * avoidSpeed * dt; if(this.x < WALL_MARGIN) this.x = WALL_MARGIN; if(this.x > canvas.width-WALL_MARGIN) this.x = canvas.width-WALL_MARGIN; if(this.y < WALL_MARGIN) this.y = WALL_MARGIN; if(this.y > canvas.height-WALL_MARGIN) this.y = canvas.height-WALL_MARGIN; }
+            }
+            draw() { ctx.save(); ctx.fillStyle = '#fff'; ctx.strokeStyle = this.color; ctx.lineWidth=3; ctx.shadowColor = this.color; ctx.shadowBlur = 15; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.stroke(); ctx.fillStyle = this.color; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius * Math.abs(Math.sin(this.pulse)), 0, Math.PI*2); ctx.fill(); ctx.restore(); }
+        }
+
+        class LaserObstacle {
+            constructor() {
+                this.isVertical = Math.random() > 0.5; this.length = random(150, 300); this.thickness = 10; let valid = false; let attempts = 0;
+                while(!valid && attempts < 50) { this.x = random(WALL_MARGIN + 50, canvas.width - WALL_MARGIN - 50 - (this.isVertical?0:this.length)); this.y = random(WALL_MARGIN + 50, canvas.height - WALL_MARGIN - 50 - (this.isVertical?this.length:0)); valid = true; if (gameManager.boss) { let cx = this.x + (this.isVertical ? this.thickness/2 : this.length/2); let cy = this.y + (this.isVertical ? this.length/2 : this.thickness/2); if (distance(cx, cy, canvas.width/2, canvas.height/2) < 150) valid = false; } attempts++; }
+                this.life = 10; audioManager.laser();
+            }
+            update(dt) { this.life -= powerupManager.active.slowmo ? (dt*0.5) : dt; return this.life <= 0; }
+            draw() { ctx.save(); ctx.fillStyle = '#f00'; ctx.shadowColor = '#f00'; ctx.shadowBlur = 15 + Math.sin(performance.now()/(this.life<3?50:150)) * 10; if(this.isVertical) ctx.fillRect(this.x, this.y, this.thickness, this.length); else ctx.fillRect(this.x, this.y, this.length, this.thickness); ctx.restore(); }
+            checkHit(sx, sy, sRad) {
+                let rect = this.isVertical ? {x:this.x, y:this.y, w:this.thickness, h:this.length} : {x:this.x, y:this.y, w:this.length, h:this.thickness}; let distX = Math.abs(sx - rect.x - rect.w/2); let distY = Math.abs(sy - rect.y - rect.h/2);
+                if (distX > (rect.w/2 + sRad) || distY > (rect.h/2 + sRad)) return false; if (distX <= (rect.w/2) || distY <= (rect.h/2)) return true; return (distX-rect.w/2)**2 + (distY-rect.h/2)**2 <= (sRad**2);
+            }
+        }
+
+        class Item {
+            constructor(type) { this.type=type; this.radius=type==='food'?8:10; this.color=type==='food'?'#ff007f':'#ffd700'; this.spawn(); this.pulseTime=0; }
+            spawn() { 
+                let pad = (gameManager.mode==='endless') ? 20 : WALL_MARGIN + 20; let valid = false; let attempts = 0;
+                while(!valid && attempts < 50) { this.x = random(pad, canvas.width - pad); this.y = random(pad, canvas.height - pad); valid = true; if (gameManager.boss) { if (distance(this.x, this.y, canvas.width/2, canvas.height/2) < 150) valid = false; for (let n of gameManager.boss.nodes) { if (distance(this.x, this.y, n.x, n.y) < 60) valid = false; } } attempts++; }
+            }
+            update(dt, hX, hY) { this.pulseTime+=dt*5; let magnetRange = upgradeManager.getVal('magnet'); if(this.type==='coin' && economyManager.inventory.magnet && distance(this.x, this.y, hX, hY) < magnetRange) { const dist = distance(this.x, this.y, hX, hY); this.x += ((hX - this.x) / dist) * 300 * dt; this.y += ((hY - this.y) / dist) * 300 * dt; } }
+            draw() {
+                ctx.save(); ctx.beginPath(); ctx.arc(this.x,this.y,this.radius,0,Math.PI*2);
+                if(this.type==='food') { ctx.fillStyle=this.color; ctx.shadowColor=this.color; ctx.shadowBlur=10+Math.sin(this.pulseTime)*5; ctx.fill(); } else { ctx.fillStyle='#fff'; ctx.strokeStyle=this.color; ctx.lineWidth=3; ctx.shadowColor=this.color; ctx.shadowBlur=15; ctx.stroke(); ctx.fillStyle=this.color; ctx.arc(this.x,this.y,this.radius*Math.abs(Math.sin(this.pulseTime)),0,Math.PI*2); ctx.fill(); }
+                ctx.restore();
+            }
+        }
+
+        // YENİ: Hayalet Tekrarı (Ghost Replay) Sınıfı
+        class ReplayGhost {
+            constructor(data) {
+                this.data = data; this.idx = 0; this.x = data[0][1]; this.y = data[0][2];
+                this.pathHistory = [{x: this.x, y: this.y}]; this.radius = 8;
+            }
+            update(elapsed) {
+                if (this.idx >= this.data.length - 1) return;
+                while (this.idx < this.data.length - 1 && this.data[this.idx + 1][0] < elapsed) { this.idx++; }
+                
+                let p1 = this.data[this.idx]; let p2 = this.data[this.idx + 1]; if (!p2) return;
+                let t1 = p1[0], x1 = p1[1], y1 = p1[2], l1 = p1[3]; let t2 = p2[0], x2 = p2[1], y2 = p2[2];
+                
+                let ratio = (elapsed - t1) / (t2 - t1); if (ratio > 1) ratio = 1; if (ratio < 0) ratio = 0;
+                
+                if (distance(x1, y1, x2, y2) > 100) { this.x = x1; this.y = y1; } // Işınlanma/Portal engellemesi
+                else { this.x = x1 + (x2 - x1) * ratio; this.y = y1 + (y2 - y1) * ratio; }
+
+                if (distance(this.x, this.y, this.pathHistory[0].x, this.pathHistory[0].y) >= 4) { this.pathHistory.unshift({x: this.x, y: this.y}); }
+                if (this.pathHistory.length > l1) { this.pathHistory.pop(); }
+            }
+            draw() {
+                ctx.save(); ctx.lineCap='round'; ctx.lineJoin='round'; ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)'; ctx.shadowColor = '#fff'; ctx.shadowBlur = 10; ctx.lineWidth = this.radius*2;
+                ctx.beginPath(); ctx.moveTo(this.x, this.y);
+                for(let i=0; i<this.pathHistory.length; i++) { let pt=this.pathHistory[i]; if(i>0 && distance(pt.x,pt.y,this.pathHistory[i-1].x,this.pathHistory[i-1].y)>50) ctx.moveTo(pt.x,pt.y); else ctx.lineTo(pt.x,pt.y); }
+                ctx.stroke(); ctx.restore();
+            }
+        }
+
+        class Snake {
+            constructor(isP2 = false) { this.radius = 8; this.isP2 = isP2; this.portCD = 0; this.reset(); }
+            reset() { 
+                this.x = this.isP2 ? canvas.width-100 : 100; this.y = canvas.height/2; this.speed = settingsManager.getSpeed(); this.pathHistory = [{x:this.x, y:this.y}]; this.targetLength = 20; 
+                if(this.isP2) { inputManager.p2Dir = {x:-1,y:0}; inputManager.p2Last = {x:-1,y:0}; } else { inputManager.p1Dir = {x:1,y:0}; inputManager.p1Last = {x:1,y:0}; } this.portCD = 0;
+            }
+            update(dt) {
+                let s = this.speed + (gameManager.mode==='speedtrap'?gameManager.score*4:0); if(powerupManager.active.turbo) s*=1.8; if(powerupManager.active.slowmo) s*=0.4; if(s>1000 && !powerupManager.active.slowmo) s=1000;
+                let dir = inputManager.getDir(this.isP2); this.x += dir.x * s * dt; this.y += dir.y * s * dt;
+                if(distance(this.x, this.y, this.pathHistory[0].x, this.pathHistory[0].y) >= 4) this.pathHistory.unshift({x:this.x, y:this.y});
+                if(this.pathHistory.length > this.targetLength) this.pathHistory.pop();
+                if(this.portCD > 0) this.portCD -= dt; if(this.isP2===false) inputManager.update(); this.checkCollisions();
+            }
+            checkCollisions() {
+                if(this.portCD <= 0) { for(let pt of gameManager.portals) { if(distance(this.x, this.y, pt.p1.x, pt.p1.y) < pt.p1.r) { this.x = pt.p2.x; this.y = pt.p2.y; this.portCD = 0.5; break; } else if(distance(this.x, this.y, pt.p2.x, pt.p2.y) < pt.p2.r) { this.x = pt.p1.x; this.y = pt.p1.y; this.portCD = 0.5; break; } } }
+                if(gameManager.mode === 'endless') { if(this.x < 0) this.x += canvas.width; if(this.x > canvas.width) this.x -= canvas.width; if(this.y < 0) this.y += canvas.height; if(this.y > canvas.height) this.y -= canvas.height; } else { if(this.x-this.radius < WALL_MARGIN || this.x+this.radius > canvas.width-WALL_MARGIN || this.y-this.radius < WALL_MARGIN || this.y+this.radius > canvas.height-WALL_MARGIN) gameManager.gameOver(this.isP2 ? 1 : 2); }
+                if(!powerupManager.active.ghost) {
+                    if(gameManager.boss && distance(this.x, this.y, canvas.width/2, canvas.height/2) < 45) { gameManager.gameOver(this.isP2 ? 1 : 2); }
+                    for(let snake of gameManager.snakes) { if(snake.pathHistory.length > 10) { let d = 0; for(let i=1; i<snake.pathHistory.length; i++) { d += distance(snake.pathHistory[i-1].x, snake.pathHistory[i-1].y, snake.pathHistory[i].x, snake.pathHistory[i].y); if(d > this.radius*3 && distance(this.x, this.y, snake.pathHistory[i].x, snake.pathHistory[i].y) < this.radius*0.8) { gameManager.gameOver(this.isP2 ? 1 : 2); break; } } } }
+                    for(let l of gameManager.lasers) { if(l.checkHit(this.x, this.y, this.radius)) { gameManager.gameOver(this.isP2 ? 1 : 2); break; } }
+                }
+            }
+            getColor() { 
+                if (this.isP2) return '#ff3333'; 
+                if (economyManager.equippedSkin === 'glitch') { const colors = ['#ff00ff', '#00ffff', '#fff', '#f00', '#0f0']; return colors[Math.floor(Math.random()*colors.length)]; }
+                if (economyManager.equippedSkin === 'gold') return '#ffd700'; if (economyManager.equippedSkin === 'phantom') return '#ffffff'; if (economyManager.equippedSkin === 'rainbow') return `hsl(${(performance.now()/10)%360},100%,50%)`; return 'var(--primary-glow)'; 
+            }
+            draw() {
+                ctx.save(); ctx.lineCap='round'; ctx.lineJoin='round'; let col=powerupManager.active.ghost?'#0ff':this.getColor(); ctx.strokeStyle=col; ctx.shadowColor=col; ctx.shadowBlur=15; ctx.lineWidth=this.radius*2; ctx.globalAlpha = powerupManager.active.ghost ? 0.5 : (economyManager.equippedSkin === 'phantom' && !this.isP2 ? 0.2 : 1);
+                if(economyManager.equippedSkin === 'glitch' && !this.isP2 && Math.random() < 0.2) { ctx.translate((Math.random()-0.5)*5, (Math.random()-0.5)*5); }
+                ctx.beginPath(); ctx.moveTo(this.x, this.y); for(let i=0; i<this.pathHistory.length; i++) { let pt=this.pathHistory[i]; if(i>0 && distance(pt.x,pt.y,this.pathHistory[i-1].x,this.pathHistory[i-1].y)>50) ctx.moveTo(pt.x,pt.y); else ctx.lineTo(pt.x,pt.y); } ctx.stroke();
+                ctx.fillStyle='#fff'; ctx.shadowBlur=0; ctx.beginPath(); let dir = inputManager.getDir(this.isP2); let ex=dir.y===0?0:3; let ey=dir.x===0?0:3; ctx.arc(this.x-ex,this.y-ey,2.5,0,Math.PI*2); ctx.arc(this.x+ex,this.y+ey,2.5,0,Math.PI*2); ctx.fill(); ctx.restore();
+            }
+        }
+
+        /** OYUN DÖNGÜSÜ VE YÖNETİCİSİ **/
+        const gameManager = {
+            isPlaying: false, isPaused: false, mode: 'classic', score: 0, lastTime: 0, shakeTimer: 0, loopId: null,
+            snakes: [], food: null, coins: [], drone: null, boss: null, pet: null, portals: [], loots: [], particles: [], lasers: [], floatTexts: [],
+            lastLaserScore: 0, comboTimer: 0, comboCount: 0, bossDefeated: false,
+            
+            // Ghost Replay Variables
+            elapsedTime: 0, recordTimer: 0, currentRunData: [], replayGhost: null,
+
+            startGame(selectedMode) {
+                this.mode = selectedMode; this.score = 0; this.isPlaying = true; this.isPaused = false; this.shakeTimer = 0; this.particles = []; this.lasers = []; this.lastLaserScore = 0; this.floatTexts = [];
+                this.portals = []; this.loots = []; this.comboTimer = 0; this.comboCount = 0; this.boss = null; this.bossDefeated = false; this.pet = null;
+                
+                this.elapsedTime = 0; this.recordTimer = 0; this.currentRunData = []; this.replayGhost = null;
+
+                powerupManager.reset(); this.food = new Item('food'); this.coins = []; this.drone = null;
+                
+                if(this.mode === '2player') { this.snakes = [new Snake(false), new Snake(true)]; document.getElementById('combo-bar-container').style.display='none'; } 
+                else { 
+                    this.snakes = [new Snake(false)]; document.getElementById('combo-bar-container').style.display='block'; 
+                    if(economyManager.inventory.companion) this.pet = new PetDrone(this.snakes[0]); 
+                    
+                    // YENİ: Hayalet verisini yükle
+                    if(settingsManager.ghostEnabled) {
+                        let savedGhost = localStorage.getItem('ns_ghost_' + this.mode);
+                        if(savedGhost) {
+                            try { let data = JSON.parse(savedGhost); if(data.length > 0) this.replayGhost = new ReplayGhost(data); } catch(e){}
+                        }
+                    }
+                }
+
+                uiManager.showScreen(null); uiManager.toggleHUD(true); uiManager.updateHUD(this.score, economyManager.wallet, this.mode);
+                inputManager.init(); audioManager.init(); statsManager.add('games'); questManager.addProgress('games');
+                
+                if(this.loopId) cancelAnimationFrame(this.loopId); this.lastTime = performance.now(); this.loopId = requestAnimationFrame((t) => this.loop(t));
+            },
+            togglePause() { if(!this.isPlaying) return; this.isPaused = !this.isPaused; if(this.isPaused) { uiManager.showScreen('pause-menu'); } else { uiManager.showScreen(null); this.lastTime = performance.now(); } },
+            quitGame() { this.isPlaying = false; this.isPaused = false; uiManager.toggleHUD(false); uiManager.showScreen('main-menu'); },
+            triggerShake() { this.shakeTimer = 0.2; }, spawnParticles(x, y, color, count, isDeath=false) { for(let i=0; i<count; i++) this.particles.push(new Particle(x, y, color, isDeath)); },
+            
+            gameOver(winner = null) {
+                this.snakes.forEach(s => this.spawnParticles(s.x, s.y, s.getColor(), 50, true)); this.isPlaying = false; audioManager.die(); uiManager.toggleHUD(false);
+                if(this.mode === '2player') { document.getElementById('game-over-title').innerText = winner===1 ? langManager.get('p1Wins') : langManager.get('p2Wins'); document.getElementById('final-score').innerText = ""; } 
+                else { 
+                    let isNewBest = scoreManager.saveBest(this.mode, this.score); 
+                    document.getElementById('game-over-title').innerText = langManager.get('gameOver'); document.getElementById('final-score').innerText = `${langManager.get('score')}: ${this.score}`; 
+                    
+                    // YENİ: Eğer yeni rekor ise Hayalet verisini kaydet
+                    if(isNewBest && this.currentRunData.length > 0) {
+                        localStorage.setItem('ns_ghost_' + this.mode, JSON.stringify(this.currentRunData));
+                    }
+                }
+                uiManager.showScreen('game-over');
+            },
+            loop(currentTime) {
+                if (!this.isPlaying) return; if (this.isPaused) { this.lastTime = currentTime; this.loopId = requestAnimationFrame((t) => this.loop(t)); return; }
+                let dt = (currentTime - this.lastTime) / 1000; if (dt > 0.1) dt = 0.1; this.lastTime = currentTime; this.update(dt); this.draw(); this.loopId = requestAnimationFrame((t) => this.loop(t));
+            },
+            triggerLootBox(x, y) {
+                audioManager.loot(); this.spawnParticles(x, y, '#fff', 30); let r = Math.random();
+                if(r < 0.33) { powerupManager.activate('ghost'); this.floatTexts.push(new FloatingText(x, y, "GHOST!", "#0ff")); }
+                else if(r < 0.66) { for(let i=0; i<5; i++) this.coins.push(new Item('coin')); this.floatTexts.push(new FloatingText(x, y, "COIN RAIN!", "#ffd700")); }
+                else { gameManager.snakes[0].targetLength = Math.max(10, Math.floor(gameManager.snakes[0].targetLength / 2)); gameManager.snakes[0].pathHistory = gameManager.snakes[0].pathHistory.slice(0, Math.floor(gameManager.snakes[0].pathHistory.length / 2)); this.floatTexts.push(new FloatingText(x, y, "DIET!", "#4caf50")); }
+            },
+            checkItemEaten(actorX, actorY, radius) {
+                if (distance(actorX, actorY, this.food.x, this.food.y) < radius + this.food.radius) return {type:'food'};
+                for (let i = this.coins.length - 1; i >= 0; i--) { if (distance(actorX, actorY, this.coins[i].x, this.coins[i].y) < radius + this.coins[i].radius) return {type:'coin', idx: i}; }
+                for (let i = this.loots.length - 1; i >= 0; i--) { if (distance(actorX, actorY, this.loots[i].x, this.loots[i].y) < radius + this.loots[i].r) return {type:'loot', idx: i}; }
+                return null;
+            },
+            update(dt) {
+                this.elapsedTime += dt; this.recordTimer += dt;
+                
+                // Ghost Veri Kaydı (Her 100ms'de bir [zaman, x, y, boy])
+                if(this.mode !== '2player' && this.recordTimer > 0.1) {
+                    this.currentRunData.push([ parseFloat(this.elapsedTime.toFixed(1)), Math.floor(this.snakes[0].x), Math.floor(this.snakes[0].y), this.snakes[0].pathHistory.length ]);
+                    this.recordTimer = 0;
+                }
+
+                if(this.replayGhost) this.replayGhost.update(this.elapsedTime);
+
+                this.snakes.forEach(s => s.update(dt)); powerupManager.update(dt); this.food.update(dt, this.snakes[0].x, this.snakes[0].y); if(this.pet) this.pet.update(dt);
+                for(let i=this.particles.length-1; i>=0; i--) { if(this.particles[i].update(dt)) this.particles.splice(i,1); }
+                for(let i=this.lasers.length-1; i>=0; i--) { if(this.lasers[i].update(dt)) this.lasers.splice(i,1); }
+                for(let i=this.portals.length-1; i>=0; i--) { if(this.portals[i].update(dt)) this.portals.splice(i,1); }
+                for(let i=this.loots.length-1; i>=0; i--) { if(this.loots[i].update(dt)) this.loots.splice(i,1); }
+                for(let i=this.floatTexts.length-1; i>=0; i--) { if(this.floatTexts[i].update(dt)) this.floatTexts.splice(i,1); }
+                
+                let scoreMult = upgradeManager.getVal('score');
+
+                if(this.comboTimer > 0) { this.comboTimer -= dt; document.getElementById('combo-bar').style.transform = `scaleX(${this.comboTimer / upgradeManager.getVal('combo')})`; if(this.comboTimer <= 0) { this.comboCount = 0; document.getElementById('combo-bar-container').style.display='none'; } }
+
+                if(this.boss) { 
+                    if(this.boss.update(dt, this.snakes[0].x, this.snakes[0].y)) { 
+                        this.boss = null; this.bossDefeated = true; let pts = Math.floor(500 * scoreMult); this.score += pts; economyManager.addCoins(50); statsManager.add('bosses');
+                        this.spawnParticles(canvas.width/2, canvas.height/2, '#ff0000', 100, true); this.floatTexts.push(new FloatingText(canvas.width/2, canvas.height/2, `BOSS DEFEATED! +${pts}`, "#ff007f")); 
+                        audioManager.droneEat(); uiManager.updateHUD(this.score, economyManager.wallet, this.mode); 
+                    } 
+                } else if(this.score >= 300 && !this.bossDefeated && this.mode !== '2player') { this.boss = new BossCore(); this.food.spawn(); this.coins = []; }
+
+                if(this.drone) {
+                    this.drone.update(dt, this.snakes[0].x, this.snakes[0].y);
+                    if(distance(this.snakes[0].x, this.snakes[0].y, this.drone.x, this.drone.y) < this.snakes[0].radius + this.drone.radius) {
+                        let pts = Math.floor(50 * scoreMult); this.score += pts; economyManager.addCoins(5); this.spawnParticles(this.drone.x, this.drone.y, '#0ff', 20);
+                        this.drone = null; this.triggerShake(); audioManager.droneEat(); questManager.addProgress('drones'); this.floatTexts.push(new FloatingText(this.snakes[0].x, this.snakes[0].y, `+${pts} SCORE`, "#0ff"));
+                        uiManager.updateHUD(this.score, economyManager.wallet, this.mode);
+                    }
+                } else if(this.score >= 100 && Math.random() < 0.002 && !this.boss && this.mode !== '2player') { this.drone = new Drone(); }
+
+                if(Math.random() < 0.001 && this.portals.length < 1 && !this.boss) this.portals.push(new PortalPair());
+                
+                let actors = [...this.snakes]; if(this.pet) actors.push(this.pet);
+
+                actors.forEach(actor => {
+                    let r = actor.radius || actor.r; let hit = this.checkItemEaten(actor.x, actor.y, r);
+                    if(hit) {
+                        if(hit.type === 'food') {
+                            statsManager.add('food'); 
+                            if(actor !== this.pet) {
+                                if(this.mode !== '2player') { 
+                                    this.comboCount++; this.comboTimer = upgradeManager.getVal('combo'); document.getElementById('combo-bar-container').style.display='block'; statsManager.updateCombo(this.comboCount); 
+                                    let pts = Math.floor(10 * this.comboCount * scoreMult); this.score += pts; if(this.comboCount > 1) this.floatTexts.push(new FloatingText(this.food.x, this.food.y, `${this.comboCount}x COMBO!`, "var(--secondary-glow)")); 
+                                }
+                                actor.targetLength += 5;
+                            } else { let pts = Math.floor(10 * scoreMult); this.score += pts; this.floatTexts.push(new FloatingText(this.pet.x, this.pet.y, `+${pts}`, "#0f0")); }
+                            this.spawnParticles(this.food.x, this.food.y, '#ff007f', 10); this.food.spawn(); this.triggerShake(); audioManager.eat();
+                            uiManager.updateHUD(this.score, economyManager.wallet, this.mode);
+                            if (Math.random() < 0.2 && this.coins.length < 3) this.coins.push(new Item('coin'));
+                            if (Math.random() < 0.05 && this.loots.length < 1) this.loots.push(new LootBox());
+                            if(this.score % 50 === 0 && this.score !== this.lastLaserScore && this.score > 0 && !this.boss && this.mode !== '2player') { this.lasers.push(new LaserObstacle()); this.lastLaserScore = this.score; }
+                        }
+                        else if(hit.type === 'coin') { economyManager.addCoins(powerupManager.active.multiplier ? 2 : 1); this.spawnParticles(this.coins[hit.idx].x, this.coins[hit.idx].y, '#ffd700', 10); this.coins.splice(hit.idx, 1); audioManager.coin(); }
+                        else if(hit.type === 'loot') { this.triggerLootBox(this.loots[hit.idx].x, this.loots[hit.idx].y); this.loots.splice(hit.idx, 1); }
+                    }
+                });
+
+                if (this.shakeTimer > 0) this.shakeTimer -= dt;
+            },
+            drawGrid() {
+                if(!settingsManager.gridEnabled) return;
+                ctx.save(); ctx.strokeStyle = 'rgba(102, 252, 241, 0.05)'; ctx.lineWidth = 1;
+                let size = 60; let offX = (this.snakes[0].x * -0.1) % size; let offY = (this.snakes[0].y * -0.1 + performance.now() / 30) % size;
+                ctx.beginPath(); for(let x=offX; x<canvas.width; x+=size) { ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); } for(let y=offY; y<canvas.height; y+=size) { ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); } ctx.stroke(); ctx.restore();
+            },
+            draw() {
+                ctx.fillStyle = 'var(--bg-color)'; ctx.fillRect(0, 0, canvas.width, canvas.height); this.drawGrid(); 
+                ctx.save(); if (this.shakeTimer > 0) { const intensity = 5; ctx.translate(random(-intensity, intensity), random(-intensity, intensity)); }
+                if (this.mode !== 'endless') { ctx.strokeStyle = 'rgba(255, 0, 127, 0.4)'; ctx.lineWidth = 4; ctx.strokeRect(WALL_MARGIN, WALL_MARGIN, canvas.width - WALL_MARGIN * 2, canvas.height - WALL_MARGIN * 2); }
+                this.portals.forEach(p => p.draw()); this.loots.forEach(l => l.draw()); this.particles.forEach(p => p.draw()); this.lasers.forEach(l => l.draw()); if(this.drone) this.drone.draw(); if(this.boss) this.boss.draw();
+                this.food.draw(); this.coins.forEach(c => c.draw()); if(this.pet) this.pet.draw(); if(this.isPlaying) this.snakes.forEach(s=>s.draw()); 
+                if(this.replayGhost) this.replayGhost.draw(); // Hayaleti çiz!
+                this.floatTexts.forEach(f => f.draw()); ctx.restore();
+            }
+        };
+
+        // Yüklemeler
+        langManager.init(); settingsManager.init(); dailyManager.init(); economyManager.updateButtons(); upgradeManager.render(); statsManager.render();
+    </script>
+</body>
+</html>
